@@ -5,11 +5,14 @@ import type { Logger } from 'pino';
 import type { AppConfig } from '../config/env.js';
 import type { ReadinessProbe } from '../db/readiness.js';
 import { registerHealthRoutes } from './routes/health.js';
+import { registerWebhookRoutes } from './routes/webhooks.js';
+import type { WebhookService } from '../services/webhook.js';
 
 export interface ServerDeps {
   config: Pick<AppConfig, 'NODE_ENV' | 'PORT' | 'RUN_MODE'>;
   logger: Logger;
   healthProbes: readonly ReadinessProbe[];
+  webhookService?: WebhookService;
 }
 
 export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
@@ -29,6 +32,12 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
     config: deps.config,
     healthProbes: deps.healthProbes,
   });
+
+  if (deps.webhookService) {
+    registerWebhookRoutes(app, {
+      webhookService: deps.webhookService,
+    });
+  }
 
   return app;
 }
