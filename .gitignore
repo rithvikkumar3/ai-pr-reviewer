@@ -4,5 +4,6 @@ coverage/
 .env
 .env.local
 *.log
+src/generated/
 web/dist/
 web/node_modules/

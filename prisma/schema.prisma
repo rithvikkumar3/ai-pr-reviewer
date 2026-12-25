@@ -1,0 +1,209 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ReviewStatus {
+  QUEUED
+  PROCESSING
+  RETRY_WAIT
+  COMPLETED
+  FAILED
+  SUPERSEDED
+  SKIPPED
+}
+
+enum FindingSeverity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+  INFO
+}
+
+enum DiffSide {
+  LEFT
+  RIGHT
+}
+
+enum OutboxStatus {
+  PENDING
+  PUBLISHED
+  FAILED
+}
+
+model User {
+  id            String             @id @default(uuid())
+  githubUserId  BigInt             @unique @map("github_user_id")
+  login         String
+  avatarUrl     String?            @map("avatar_url")
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+  sessions      Session[]
+  installations UserInstallation[]
+
+  @@map("users")
+}
+
+model Session {
+  id                   String    @id @default(uuid())
+  userId               String    @map("user_id")
+  encryptedAccessToken String    @map("encrypted_access_token")
+  tokenExpiresAt       DateTime? @map("token_expires_at")
+  csrfSecret           String    @map("csrf_secret")
+  expiresAt            DateTime  @map("expires_at")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model Installation {
+  id                   String             @id @default(uuid())
+  githubInstallationId BigInt             @unique @map("github_installation_id")
+  accountLogin         String             @map("account_login")
+  accountType          String             @map("account_type")
+  suspendedAt          DateTime?          @map("suspended_at")
+  deletedAt            DateTime?          @map("deleted_at")
+  createdAt            DateTime           @default(now()) @map("created_at")
+  updatedAt            DateTime           @updatedAt @map("updated_at")
+  repositories         Repository[]
+  users                UserInstallation[]
+
+  @@map("installations")
+}
+
+model UserInstallation {
+  userId         String       @map("user_id")
+  installationId String       @map("installation_id")
+  role           String
+  syncedAt       DateTime     @default(now()) @map("synced_at")
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  installation   Installation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+
+  @@id([userId, installationId])
+  @@index([installationId])
+  @@map("user_installations")
+}
+
+model Repository {
+  id             String       @id @default(uuid())
+  installationId String       @map("installation_id")
+  githubRepoId   BigInt       @unique @map("github_repo_id")
+  fullName       String       @map("full_name")
+  defaultBranch  String       @map("default_branch")
+  reviewsEnabled Boolean      @default(false) @map("reviews_enabled")
+  removedAt      DateTime?    @map("removed_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  installation   Installation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  reviews        Review[]
+
+  @@index([installationId])
+  @@map("repositories")
+}
+
+model WebhookDelivery {
+  id          String   @id @default(uuid())
+  deliveryId  String   @unique @map("delivery_id")
+  event       String
+  action      String?
+  payloadHash String   @map("payload_hash")
+  receivedAt  DateTime @default(now()) @map("received_at")
+
+  @@map("webhook_deliveries")
+}
+
+model DailyQuota {
+  dateKey   String   @id @map("date_key")
+  count     Int      @default(0)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("daily_quotas")
+}
+
+model Review {
+  id                  String       @id @default(uuid())
+  repositoryId        String       @map("repository_id")
+  prNumber            Int          @map("pr_number")
+  prTitle             String       @map("pr_title")
+  prUrl               String       @map("pr_url")
+  headSha             String       @map("head_sha")
+  status              ReviewStatus @default(QUEUED)
+  model               String?
+  promptVersion       String?      @map("prompt_version")
+  attempts            Int          @default(0)
+  lockedBy            String?      @map("locked_by")
+  leaseVersion        Int          @default(0) @map("lease_version")
+  leaseExpiresAt      DateTime?    @map("lease_expires_at")
+  heartbeatAt         DateTime?    @map("heartbeat_at")
+  processingStartedAt DateTime?    @map("processing_started_at")
+  lastAttemptAt       DateTime?    @map("last_attempt_at")
+  nextAttemptAt       DateTime?    @map("next_attempt_at")
+  inputTokens         Int?         @map("input_tokens")
+  outputTokens        Int?         @map("output_tokens")
+  latencyMs           Int?         @map("latency_ms")
+  summary             String?
+  skippedFiles        Json?        @map("skipped_files")
+  githubReviewId      BigInt?      @map("github_review_id")
+  error               String?
+  createdAt           DateTime     @default(now()) @map("created_at")
+  updatedAt           DateTime     @updatedAt @map("updated_at")
+  repository          Repository   @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  findings            Finding[]
+
+  @@unique([repositoryId, prNumber, headSha])
+  @@index([repositoryId, status, createdAt(sort: Desc)])
+  @@index([status, leaseExpiresAt])
+  @@index([status, nextAttemptAt])
+  @@index([createdAt])
+  @@map("reviews")
+}
+
+model Finding {
+  id          String          @id @default(uuid())
+  reviewId    String          @map("review_id")
+  file        String
+  line        Int?
+  side        DiffSide        @default(RIGHT)
+  inDiff      Boolean         @map("in_diff")
+  severity    FindingSeverity
+  category    String
+  explanation String
+  suggestion  String?
+  createdAt   DateTime        @default(now()) @map("created_at")
+  review      Review          @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+
+  @@index([reviewId])
+  @@map("findings")
+}
+
+model OutboxEvent {
+  id             String       @id @default(uuid())
+  eventType      String       @map("event_type")
+  aggregateType  String       @map("aggregate_type")
+  aggregateId    String       @map("aggregate_id")
+  payload        Json
+  status         OutboxStatus @default(PENDING)
+  attempts       Int          @default(0)
+  nextAttemptAt  DateTime     @default(now()) @map("next_attempt_at")
+  lockedBy       String?      @map("locked_by")
+  claimVersion   Int          @default(0) @map("claim_version")
+  leaseExpiresAt DateTime?    @map("lease_expires_at")
+  publishedAt    DateTime?    @map("published_at")
+  lastError      String?      @map("last_error")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  @@index([status, nextAttemptAt, leaseExpiresAt])
+  @@index([status, publishedAt])
+  @@index([aggregateType, aggregateId, status])
+  @@map("outbox_events")
+}
