@@ -4,9 +4,10 @@ COPY package.json package-lock.json* ./
 RUN npm ci
 
 FROM deps AS builder
-COPY tsconfig.json ./
+COPY tsconfig.json prisma.config.ts ./
+COPY prisma ./prisma
 COPY src ./src
-RUN npm run build
+RUN npx prisma generate && npm run build
 
 FROM node:26-alpine AS prod-deps
 WORKDIR /app
@@ -19,7 +20,8 @@ ENV NODE_ENV=production
 
 COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=builder --chown=node:node /app/dist ./dist
-COPY --chown=node:node package.json ./
+COPY --chown=node:node package.json prisma.config.ts ./
+COPY --chown=node:node prisma ./prisma
 
 USER node
 EXPOSE 3000

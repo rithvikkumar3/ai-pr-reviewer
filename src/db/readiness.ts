@@ -1,5 +1,7 @@
 import amqplib from 'amqplib';
 import { Client } from 'pg';
+import type { QueueProvider } from '../providers/interfaces.js';
+import type { DatabaseHandle } from './client.js';
 
 export interface ReadinessProbe {
   readonly name: string;
@@ -7,6 +9,27 @@ export interface ReadinessProbe {
 }
 
 const PROBE_TIMEOUT_MS = 3_000;
+
+export function createPrismaProbe(db: Pick<DatabaseHandle, 'checkHealth'>): ReadinessProbe {
+  return {
+    name: 'postgres',
+    async check(): Promise<void> {
+      await db.checkHealth();
+    },
+  };
+}
+
+export function createQueueProbe(queue: Pick<QueueProvider, 'isHealthy'>): ReadinessProbe {
+  return {
+    name: 'rabbitmq',
+    async check(): Promise<void> {
+      const healthy = await queue.isHealthy();
+      if (!healthy) {
+        throw new Error('RabbitMQ connection is not healthy');
+      }
+    },
+  };
+}
 
 export function createPostgresProbe(databaseUrl: string): ReadinessProbe {
   return {
