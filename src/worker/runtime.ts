@@ -7,6 +7,7 @@ import { OpenAiCompatibleLlmProvider } from '../providers/llm.js';
 import { ReviewService } from '../services/review.js';
 import { ReviewConsumer, type ReviewProcessor } from './consumer.js';
 import { OutboxPublisher } from './outbox.js';
+import { RecoveryService } from './recovery.js';
 
 export interface WorkerRuntime {
   stop(): Promise<void>;
@@ -58,6 +59,14 @@ export async function startWorkerRuntime(deps: {
     retentionDays: deps.config.OUTBOX_RETENTION_DAYS,
   });
 
+  const recovery = new RecoveryService({
+    prisma: deps.db.prisma,
+    queue: deps.queue,
+    logger: deps.logger,
+    intervalMs: deps.config.RECOVERY_INTERVAL_MS,
+    maxJobAttempts: deps.config.MAX_JOB_ATTEMPTS,
+  });
+
   const consumer = new ReviewConsumer({
     prisma: deps.db.prisma,
     queue: deps.queue,
@@ -68,13 +77,17 @@ export async function startWorkerRuntime(deps: {
   });
 
   outbox.start();
+  recovery.start();
   await consumer.start(1);
 
-  workerLogger.info('Worker runtime started (outbox publisher + RabbitMQ consumer)');
+  workerLogger.info(
+    'Worker runtime started (outbox publisher + lease recovery + RabbitMQ consumer)',
+  );
 
   return {
     async stop(): Promise<void> {
       await outbox.stop();
+      await recovery.stop();
       await consumer.stop();
       workerLogger.info('Worker runtime stopped');
     },

@@ -192,10 +192,26 @@ export class RabbitMqProvider implements QueueProvider {
     handler: MessageHandler<ReviewRequestedMessage>,
     options?: { prefetch?: number },
   ): Promise<void> {
+    await this.stopConsuming();
     const prefetch = options?.prefetch ?? 1;
     this.consumerRegistration = { handler, prefetch };
     await this.connect();
     await this.startConsuming(handler, prefetch);
+  }
+
+  async stopConsuming(): Promise<void> {
+    this.consumerRegistration = null;
+    const consumeCh = this.consumeChannel;
+    const tag = this.consumerTag;
+    this.consumeChannel = null;
+    this.consumerTag = null;
+
+    if (consumeCh && tag) {
+      await consumeCh.cancel(tag).catch(() => undefined);
+    }
+    if (consumeCh) {
+      await consumeCh.close().catch(() => undefined);
+    }
   }
 
   private async startConsuming(

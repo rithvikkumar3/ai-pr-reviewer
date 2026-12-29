@@ -137,15 +137,15 @@ export async function scheduleReviewRetry(
     reviewId: string;
     workerId: string;
     leaseVersion: number;
-    nextAttemptAt: Date;
+    delayMs: number;
     error: string;
   },
 ): Promise<boolean> {
   return prisma.$transaction(async (tx) => {
-    const affected = await tx.$executeRaw`
+    const updated = await tx.$queryRaw<Array<{ nextAttemptAt: Date }>>`
       UPDATE reviews
       SET status = 'RETRY_WAIT'::"ReviewStatus",
-          next_attempt_at = ${params.nextAttemptAt},
+          next_attempt_at = NOW() + (${params.delayMs} * INTERVAL '1 millisecond'),
           locked_by = NULL,
           lease_expires_at = NULL,
           heartbeat_at = NULL,
@@ -155,9 +155,11 @@ export async function scheduleReviewRetry(
         AND status = 'PROCESSING'::"ReviewStatus"
         AND locked_by = ${params.workerId}
         AND lease_version = ${params.leaseVersion}
+      RETURNING next_attempt_at AS "nextAttemptAt"
     `;
 
-    if (affected === 0) {
+    const row = updated[0];
+    if (!row) {
       return false;
     }
 
@@ -168,7 +170,7 @@ export async function scheduleReviewRetry(
         aggregateId: params.reviewId,
         payload: { reviewId: params.reviewId },
         status: 'PENDING',
-        nextAttemptAt: params.nextAttemptAt,
+        nextAttemptAt: row.nextAttemptAt,
       },
     });
 
@@ -215,6 +217,104 @@ export async function markReviewSuperseded(
   `;
 
   return affected > 0;
+}
+
+export interface RecoveredExpiredLease {
+  reviewId: string;
+  outcome: 'requeued' | 'failed';
+  attempts: number;
+  error: string;
+}
+
+/**
+ * Reclaims ONLY PROCESSING reviews whose lease has expired (`lease_expires_at < NOW()`).
+ * Active leases are left untouched.
+ */
+export async function recoverExpiredReviewLeases(
+  prisma: DbClient,
+  params: {
+    maxJobAttempts: number;
+    retryDelayMs: number;
+    batchLimit?: number;
+  },
+): Promise<RecoveredExpiredLease[]> {
+  const limit = params.batchLimit ?? 20;
+
+  return prisma.$transaction(async (tx) => {
+    const expired = await tx.$queryRaw<Array<{ id: string; attempts: number }>>`
+      SELECT id, attempts
+      FROM reviews
+      WHERE status = 'PROCESSING'::"ReviewStatus"
+        AND lease_expires_at IS NOT NULL
+        AND lease_expires_at < NOW()
+      ORDER BY lease_expires_at ASC
+      LIMIT ${limit}
+      FOR UPDATE SKIP LOCKED
+    `;
+
+    const results: RecoveredExpiredLease[] = [];
+
+    for (const row of expired) {
+      if (row.attempts < params.maxJobAttempts) {
+        const errorMsg = 'Worker lease expired; reclaimed for retry';
+
+        const updated = await tx.$queryRaw<Array<{ nextAttemptAt: Date }>>`
+          UPDATE reviews
+          SET status = 'RETRY_WAIT'::"ReviewStatus",
+              next_attempt_at = NOW() + (${params.retryDelayMs} * INTERVAL '1 millisecond'),
+              locked_by = NULL,
+              lease_expires_at = NULL,
+              heartbeat_at = NULL,
+              error = ${errorMsg},
+              updated_at = NOW()
+          WHERE id = ${row.id}
+            AND status = 'PROCESSING'::"ReviewStatus"
+          RETURNING next_attempt_at AS "nextAttemptAt"
+        `;
+
+        await tx.outboxEvent.create({
+          data: {
+            eventType: 'REVIEW_REQUESTED',
+            aggregateType: 'REVIEW',
+            aggregateId: row.id,
+            payload: { reviewId: row.id },
+            status: 'PENDING',
+            nextAttemptAt: updated[0]?.nextAttemptAt ?? new Date(),
+          },
+        });
+
+        results.push({
+          reviewId: row.id,
+          outcome: 'requeued',
+          attempts: row.attempts,
+          error: errorMsg,
+        });
+      } else {
+        const errorMsg = 'Worker lease expired after max attempts';
+
+        await tx.$executeRaw`
+          UPDATE reviews
+          SET status = 'FAILED'::"ReviewStatus",
+              locked_by = NULL,
+              lease_expires_at = NULL,
+              heartbeat_at = NULL,
+              error = ${errorMsg},
+              updated_at = NOW()
+          WHERE id = ${row.id}
+            AND status = 'PROCESSING'::"ReviewStatus"
+        `;
+
+        results.push({
+          reviewId: row.id,
+          outcome: 'failed',
+          attempts: row.attempts,
+          error: errorMsg,
+        });
+      }
+    }
+
+    return results;
+  });
 }
 
 export async function getReviewExecutionContext(prisma: DbClient, reviewId: string) {

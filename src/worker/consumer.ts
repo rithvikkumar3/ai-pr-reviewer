@@ -47,6 +47,7 @@ export class ReviewConsumer {
   private readonly workerId: string;
   private readonly leaseMs: number;
   private readonly maxJobAttempts: number;
+  private readonly retryDelayFn: (attempt: number) => number;
   private readonly activeJobs = new Set<Promise<void>>();
 
   constructor(deps: {
@@ -57,6 +58,7 @@ export class ReviewConsumer {
     leaseMs: number;
     maxJobAttempts: number;
     workerId?: string;
+    computeRetryDelayMs?: (attempt: number) => number;
   }) {
     this.prisma = deps.prisma;
     this.queue = deps.queue;
@@ -66,6 +68,7 @@ export class ReviewConsumer {
     this.maxJobAttempts = deps.maxJobAttempts;
     this.workerId =
       deps.workerId ?? `worker-${hostname()}-${process.pid}-${randomUUID().slice(0, 8)}`;
+    this.retryDelayFn = deps.computeRetryDelayMs ?? ((attempt) => computeJobRetryDelayMs(attempt));
   }
 
   async start(prefetch = 1): Promise<void> {
@@ -168,13 +171,12 @@ export class ReviewConsumer {
     }
 
     if (result.outcome === 'retryable_failure' && claimed.attempts < this.maxJobAttempts) {
-      const delayMs = computeJobRetryDelayMs(claimed.attempts);
-      const nextAttemptAt = new Date(Date.now() + delayMs);
+      const delayMs = this.retryDelayFn(claimed.attempts);
       const scheduled = await scheduleReviewRetry(this.prisma, {
         reviewId: claimed.id,
         workerId: this.workerId,
         leaseVersion: claimed.leaseVersion,
-        nextAttemptAt,
+        delayMs,
         error: result.error,
       });
 
@@ -185,7 +187,7 @@ export class ReviewConsumer {
         );
       } else {
         jobLogger.warn(
-          { attempts: claimed.attempts, nextAttemptAt, err: result.error },
+          { attempts: claimed.attempts, delayMs, err: result.error },
           'Review scheduled for RETRY_WAIT via transactional outbox',
         );
       }
@@ -222,6 +224,7 @@ export class ReviewConsumer {
   }
 
   async stop(): Promise<void> {
+    await this.queue.stopConsuming();
     if (this.activeJobs.size > 0) {
       this.logger.info({ count: this.activeJobs.size }, 'Waiting for active review jobs to finish');
       await Promise.allSettled(Array.from(this.activeJobs));

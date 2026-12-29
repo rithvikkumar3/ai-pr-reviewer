@@ -22,6 +22,7 @@ export interface QueueProvider {
     handler: MessageHandler<ReviewRequestedMessage>,
     options?: { prefetch?: number },
   ): Promise<void>;
+  stopConsuming(): Promise<void>;
   isHealthy(): Promise<boolean>;
   close(): Promise<void>;
 }
@@ -94,4 +95,38 @@ export interface GitHubProvider {
     body: string;
     comments: GitHubInlineComment[];
   }): Promise<{ id: bigint }>;
+}
+
+export interface GitHubOAuthToken {
+  accessToken: string;
+  tokenExpiresAt: Date | null;
+}
+
+export interface GitHubAuthenticatedUser {
+  id: bigint;
+  login: string;
+  avatarUrl: string | null;
+}
+
+export interface GitHubUserInstallation {
+  id: bigint;
+  accountLogin: string;
+  accountType: string;
+  role: string;
+}
+
+export interface GitHubUserRepository {
+  id: bigint;
+  fullName: string;
+  defaultBranch: string;
+}
+
+export interface GitHubAuthProvider {
+  exchangeOAuthCode(params: { code: string; redirectUri: string }): Promise<GitHubOAuthToken>;
+  getAuthenticatedUser(userAccessToken: string): Promise<GitHubAuthenticatedUser>;
+  listUserInstallations(userAccessToken: string): Promise<GitHubUserInstallation[]>;
+  listUserInstallationRepositories(
+    userAccessToken: string,
+    githubInstallationId: bigint,
+  ): Promise<GitHubUserRepository[]>;
 }
