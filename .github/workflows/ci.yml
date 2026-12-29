@@ -49,8 +49,14 @@ jobs:
           node-version: '26'
           cache: 'npm'
 
-      - name: Install dependencies
+      - name: Install backend dependencies
         run: npm ci
+
+      - name: Install and build web dashboard
+        run: |
+          cd web
+          npm install
+          npm run build
 
       - name: Generate Prisma client and apply migrations
         run: |
