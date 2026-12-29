@@ -3,7 +3,9 @@ import { createLogger } from './config/logger.js';
 import { createDatabase } from './db/client.js';
 import { createPrismaProbe, createQueueProbe, createRabbitMqProbe } from './db/readiness.js';
 import { buildServer } from './http/server.js';
+import { OctokitGitHubAuthProvider } from './providers/github.js';
 import { RabbitMqProvider } from './providers/rabbitmq.js';
+import { AuthzService } from './services/authz.js';
 import { WebhookService } from './services/webhook.js';
 import { startWorkerRuntime, type WorkerRuntime } from './worker/runtime.js';
 
@@ -75,6 +77,22 @@ async function main(): Promise<void> {
       logger,
     });
 
+    const githubAuth = new OctokitGitHubAuthProvider({
+      clientId: config.GITHUB_CLIENT_ID,
+      clientSecret: config.GITHUB_CLIENT_SECRET,
+      logger,
+    });
+
+    const authzService = new AuthzService({
+      prisma: db.prisma,
+      githubAuth,
+      clientId: config.GITHUB_CLIENT_ID,
+      appBaseUrl: config.APP_BASE_URL,
+      sessionSecret: config.SESSION_SECRET,
+      sessionTtlHours: config.SESSION_TTL_HOURS,
+      logger,
+    });
+
     server = await buildServer({
       config,
       logger,
@@ -83,6 +101,7 @@ async function main(): Promise<void> {
         queue ? createQueueProbe(queue) : createRabbitMqProbe(config.RABBITMQ_URL),
       ],
       webhookService,
+      authzService,
     });
 
     await server.listen({

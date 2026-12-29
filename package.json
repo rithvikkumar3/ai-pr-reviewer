@@ -21,11 +21,15 @@
     "test": "vitest run",
     "test:unit": "vitest run test/unit",
     "test:integration": "vitest run test/integration",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "eval": "tsx eval/run-eval.ts",
+    "eval:mock": "tsx eval/run-eval.ts --mock"
   },
   "dependencies": {
+    "@fastify/cookie": "^11.1.6",
     "@fastify/helmet": "^13.0.1",
     "@fastify/rate-limit": "^10.2.2",
+    "@fastify/static": "^11.0.0",
     "@octokit/auth-app": "^8.3.1",
     "@octokit/rest": "^22.0.1",
     "@prisma/adapter-pg": "^7.10.1",
