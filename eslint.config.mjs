@@ -9,10 +9,10 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked.map((config) => ({
     ...config,
-    files: ['src/**/*.ts', 'test/**/*.ts', 'vitest.config.ts'],
+    files: ['src/**/*.ts', 'test/**/*.ts', 'eval/**/*.ts', 'vitest.config.ts'],
   })),
   {
-    files: ['src/**/*.ts', 'test/**/*.ts', 'vitest.config.ts'],
+    files: ['src/**/*.ts', 'test/**/*.ts', 'eval/**/*.ts', 'vitest.config.ts'],
     languageOptions: {
       parserOptions: {
         project: './tsconfig.eslint.json',
