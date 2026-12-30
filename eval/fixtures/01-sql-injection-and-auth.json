@@ -1,0 +1,34 @@
+{
+  "id": "01-sql-injection-and-auth",
+  "name": "SQL injection and missing ownership check",
+  "repoFullName": "acme/api",
+  "prNumber": 101,
+  "prTitle": "Add user search and delete endpoints",
+  "prBody": "Adds quick search and account deletion routes.",
+  "files": [
+    {
+      "filename": "src/routes/users.ts",
+      "status": "modified",
+      "additions": 10,
+      "deletions": 0,
+      "changes": 10,
+      "patch": "@@ -1,3 +1,13 @@\n export function registerUserRoutes(app: FastifyInstance, db: Pool) {\n+  app.get('/users/search', async (req) => {\n+    const q = (req.query as { q: string }).q;\n+    const res = await db.query(`SELECT id, email FROM users WHERE email LIKE '%${q}%'`);\n+    return res.rows;\n+  });\n+\n+  app.delete('/users/:id', async (req) => {\n+    const { id } = req.params as { id: string };\n+    await db.query('DELETE FROM users WHERE id = $1', [id]);\n+    return { deleted: true };\n+  });\n }"
+    }
+  ],
+  "expectedBugs": [
+    {
+      "id": "sql-injection",
+      "file": "src/routes/users.ts",
+      "lineRange": [2, 6],
+      "keywords": ["sql injection", "interpolat", "parameteriz", "injection"],
+      "description": "String interpolation in SQL query allows SQL injection"
+    },
+    {
+      "id": "missing-authz",
+      "file": "src/routes/users.ts",
+      "lineRange": [8, 12],
+      "keywords": ["auth", "authorization", "permission", "ownership", "idor", "unauthenticated"],
+      "description": "DELETE /users/:id lacks authentication and ownership checks"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "id": "03-clean-refactor",
+  "name": "Clean helper extraction with validation",
+  "repoFullName": "acme/core",
+  "prNumber": 312,
+  "prTitle": "Extract clampPort helper with range validation",
+  "prBody": "Simplifies port parsing and adds explicit bounds check.",
+  "files": [
+    {
+      "filename": "src/utils/network.ts",
+      "status": "modified",
+      "additions": 9,
+      "deletions": 2,
+      "changes": 11,
+      "patch": "@@ -1,5 +1,12 @@\n-export function parsePort(raw: string): number {\n-  return Number(raw);\n+export function parsePort(raw: string): number {\n+  const trimmed = raw.trim();\n+  if (!/^\\d+$/.test(trimmed)) {\n+    throw new Error(`Invalid port: ${raw}`);\n+  }\n+  const port = Number.parseInt(trimmed, 10);\n+  if (port < 1 || port > 65535) {\n+    throw new Error(`Port out of range: ${port}`);\n+  }\n+  return port;\n }"
+    }
+  ],
+  "expectedBugs": []
+}

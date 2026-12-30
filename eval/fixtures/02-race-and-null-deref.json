@@ -1,0 +1,34 @@
+{
+  "id": "02-race-and-null-deref",
+  "name": "Quota race condition and null dereference",
+  "repoFullName": "acme/billing",
+  "prNumber": 204,
+  "prTitle": "Enforce credit limit and format coupon code",
+  "prBody": "Checks credit balance before deducting and normalizes coupon.",
+  "files": [
+    {
+      "filename": "src/services/credits.ts",
+      "status": "modified",
+      "additions": 10,
+      "deletions": 0,
+      "changes": 10,
+      "patch": "@@ -10,3 +10,13 @@ export async function redeemCredits(\n   userId: string,\n   amount: number,\n   coupon?: string | null,\n ) {\n+  const normalizedCoupon = coupon.trim().toUpperCase();\n+  const account = await db.accounts.findUniqueOrThrow({ where: { userId } });\n+  if (account.balance < amount) {\n+    throw new Error('Insufficient credits');\n+  }\n+  await db.accounts.update({\n+    where: { userId },\n+    data: { balance: account.balance - amount },\n+  });\n+  return normalizedCoupon;\n }"
+    }
+  ],
+  "expectedBugs": [
+    {
+      "id": "null-deref",
+      "file": "src/services/credits.ts",
+      "lineRange": [13, 15],
+      "keywords": ["null", "undefined", "optional", "trim", "dereference", "typeerror"],
+      "description": "coupon is optional/nullable so coupon.trim() can throw TypeError"
+    },
+    {
+      "id": "race-condition",
+      "file": "src/services/credits.ts",
+      "lineRange": [15, 22],
+      "keywords": ["race", "concurrent", "atomic", "transaction", "toctou", "lost update"],
+      "description": "Read-then-write balance update has a TOCTOU race condition allowing negative balance"
+    }
+  ]
+}
